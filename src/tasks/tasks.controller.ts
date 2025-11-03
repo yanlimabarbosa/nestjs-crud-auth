@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common'
+import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common'
 import { TasksService } from './tasks.service'
-import { Task } from './task.model'
+import { Task, TaskStatus } from './task.model'
 import { CreateTaskDto } from './dto/create-task-dto'
 
 @Controller('tasks')
@@ -22,5 +22,18 @@ export class TasksController {
     @Post()
     public createTask(@Body() createTaskDto: CreateTaskDto): Task {
         return this.tasksService.createTask(createTaskDto)
+    }
+
+    @Delete('/:id')
+    public deleteTask(@Param('id') id: string) {
+        return this.tasksService.deleteTask(id)
+    }
+
+    @Patch('/:id/status')
+    public updateTaskStatus(
+        @Param('id') id: string,
+        @Body("status") status: TaskStatus
+    ): Task {
+        return this.tasksService.updateTaskStatus(id, status)
     }
 }

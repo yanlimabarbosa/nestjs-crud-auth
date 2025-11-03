@@ -5,7 +5,7 @@ import { CreateTaskDto } from './dto/create-task-dto';
 
 @Injectable()
 export class TasksService {
-    private readonly tasks: Task[] = []
+    private tasks: Task[] = []
 
     public getAllTasks(): Task[] {
         return this.tasks
@@ -32,6 +32,16 @@ export class TasksService {
 
         this.tasks.push(task)
 
+        return task
+    }
+
+    public deleteTask(id: string) {
+        this.tasks = this.tasks.filter(task => task.id !== id)
+    }
+
+    public updateTaskStatus(id: string, status: any) {
+        const task = this.getTaskById(id)
+        task.status = status
         return task
     }
 }
