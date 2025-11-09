@@ -1,0 +1,1353 @@
+# Backend Development Best Practices - Scalable Architecture Guide
+
+## Table of Contents
+1. [Architecture Patterns](#architecture-patterns)
+2. [Repository Pattern](#repository-pattern)
+3. [Service Layer](#service-layer)
+4. [Database & TypeORM](#database--typeorm)
+5. [Error Handling](#error-handling)
+6. [Code Organization](#code-organization)
+7. [Performance & Scalability](#performance--scalability)
+8. [Security](#security)
+9. [Testing](#testing)
+10. [NestJS Specific Patterns](#nestjs-specific-patterns)
+
+---
+
+## Architecture Patterns
+
+### Layered Architecture (Recommended)
+```
+Controller → Service → Repository → Database
+```
+
+**Principles:**
+- **Controller**: Handles HTTP requests/responses, validation, routing
+- **Service**: Business logic, orchestration, domain rules
+- **Repository**: Data access, database queries, entity management
+- **Entity**: Database schema representation
+
+**Benefits:**
+- Clear separation of concerns
+- Easy to test each layer independently
+- Maintainable and scalable
+- Follows Single Responsibility Principle
+
+---
+
+## Repository Pattern
+
+### When to Use Separate Repository Files
+
+**✅ Use Repository Class When:**
+- Complex queries (joins, aggregations, subqueries)
+- Reusable database logic across services
+- Need to abstract database implementation
+- Following Domain-Driven Design (DDD)
+- Large codebase requiring organization
+
+**❌ Direct Injection When:**
+- Simple CRUD operations only
+- Small projects/prototypes
+- One-to-one service-to-repository mapping
+
+### Repository Pattern Implementation
+
+```typescript
+// ✅ GOOD: Repository with custom methods
+@Injectable()
+export class TasksRepository {
+  constructor(
+    @InjectRepository(TaskEntity)
+    private readonly repository: Repository<TaskEntity>,
+  ) {}
+
+  // Custom query methods
+  async findWithFilters(status?: TaskStatus, search?: string): Promise<TaskEntity[]> {
+    const query = this.repository.createQueryBuilder('task');
+    
+    if (status) {
+      query.andWhere('task.status = :status', { status });
+    }
+    
+    if (search) {
+      query.andWhere(
+        '(LOWER(task.title) LIKE LOWER(:search) OR LOWER(task.description) LIKE LOWER(:search))',
+        { search: `%${search}%` }
+      );
+    }
+    
+    return query.getMany();
+  }
+
+  // Basic CRUD methods
+  async findAll(): Promise<TaskEntity[]> {
+    return this.repository.find();
+  }
+
+  async findById(id: string): Promise<TaskEntity | null> {
+    return this.repository.findOne({ where: { id } });
+  }
+
+  async create(data: Partial<TaskEntity>): Promise<TaskEntity> {
+    const entity = this.repository.create(data);
+    return this.repository.save(entity);
+  }
+
+  async update(id: string, updates: Partial<TaskEntity>): Promise<TaskEntity> {
+    await this.repository.update(id, updates);
+    const updated = await this.findById(id);
+    if (!updated) throw new Error('Entity not found after update');
+    return updated;
+  }
+
+  async delete(id: string): Promise<boolean> {
+    const result = await this.repository.delete(id);
+    return result.affected > 0;
+  }
+}
+```
+
+**❌ BAD: Wrapper Repository (Don't Do This)**
+```typescript
+// Just wrapping without adding value
+getRepository(): Repository<TaskEntity> {
+  return this.repository; // Unnecessary layer
+}
+```
+
+---
+
+## Service Layer
+
+### Service Responsibilities
+
+**✅ Service Should:**
+- Contain business logic
+- Orchestrate multiple repository calls
+- Handle validation rules
+- Transform data between layers
+- Handle errors and exceptions
+- Coordinate transactions
+
+**❌ Service Should NOT:**
+- Contain database queries (use repository)
+- Handle HTTP concerns (use controller)
+- Contain presentation logic
+
+### Service Implementation
+
+```typescript
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly tasksRepository: TasksRepository,
+    // Can inject multiple repositories
+    private readonly usersRepository: UsersRepository,
+  ) {}
+
+  async getAllTasks(): Promise<TaskEntity[]> {
+    return this.tasksRepository.findAll();
+  }
+
+  async getTasksWithFilter(filterDto: GetTasksFilterDto): Promise<TaskEntity[]> {
+    // Business logic: validate, transform, orchestrate
+    return this.tasksRepository.findWithFilters(
+      filterDto.status,
+      filterDto.search
+    );
+  }
+
+  async getTaskById(id: string): Promise<TaskEntity> {
+    const task = await this.tasksRepository.findById(id);
+    if (!task) {
+      throw new NotFoundException(`Task with id ${id} not found`);
+    }
+    return task;
+  }
+
+  async createTask(createTaskDto: CreateTaskDto, userId: string): Promise<TaskEntity> {
+    // Business logic: validate user, set defaults, etc.
+    const user = await this.usersRepository.findById(userId);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    return this.tasksRepository.create({
+      ...createTaskDto,
+      status: TaskStatus.OPEN,
+      userId: user.id,
+    });
+  }
+
+  async deleteTask(id: string, userId: string): Promise<void> {
+    // Business logic: check ownership
+    const task = await this.getTaskById(id);
+    if (task.userId !== userId) {
+      throw new ForbiddenException('You can only delete your own tasks');
+    }
+
+    const deleted = await this.tasksRepository.delete(id);
+    if (!deleted) {
+      throw new NotFoundException(`Task with id ${id} not found`);
+    }
+  }
+}
+```
+
+---
+
+## Database & TypeORM
+
+### TypeORM Configuration Best Practices
+
+```typescript
+// app.module.ts
+TypeOrmModule.forRoot({
+  type: 'postgres',
+  host: process.env.DB_HOST || 'localhost',
+  port: parseInt(process.env.DB_PORT || '5432'),
+  username: process.env.DB_USERNAME,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+  
+  // ✅ Register entities explicitly (better than auto-loading)
+  entities: [TaskEntity, UserEntity],
+  
+  // ⚠️ synchronize: ONLY for development
+  synchronize: process.env.NODE_ENV !== 'production',
+  
+  // ✅ Use migrations in production
+  migrations: ['dist/migrations/*.js'],
+  migrationsRun: process.env.NODE_ENV === 'production',
+  
+  // Logging
+  logging: process.env.NODE_ENV === 'development',
+  
+  // Connection pool (production)
+  extra: {
+    max: 10, // Maximum connections
+    min: 2,  // Minimum connections
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 2000,
+  },
+})
+```
+
+### Entity Best Practices
+
+```typescript
+@Entity('tasks') // Explicit table name
+export class TaskEntity {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'varchar', length: 255 })
+  title: string;
+
+  @Column({ type: 'text', nullable: true })
+  description: string;
+
+  @Column({
+    type: 'enum',
+    enum: TaskStatus,
+    default: TaskStatus.OPEN,
+  })
+  status: TaskStatus;
+
+  // ✅ Always include timestamps
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+
+  // ✅ Indexes for frequently queried fields
+  @Index()
+  @Column()
+  userId: string;
+
+  // ✅ Relations (when needed)
+  @ManyToOne(() => UserEntity, user => user.tasks)
+  user: UserEntity;
+}
+```
+
+### Query Optimization
+
+```typescript
+// ✅ GOOD: Use QueryBuilder for complex queries
+async findTasksWithUser(status: TaskStatus): Promise<TaskEntity[]> {
+  return this.repository
+    .createQueryBuilder('task')
+    .leftJoinAndSelect('task.user', 'user')
+    .where('task.status = :status', { status })
+    .orderBy('task.createdAt', 'DESC')
+    .getMany();
+}
+
+// ✅ GOOD: Use select for specific fields (reduces data transfer)
+async findTaskTitles(): Promise<string[]> {
+  return this.repository
+    .createQueryBuilder('task')
+    .select('task.title', 'title')
+    .getRawMany();
+}
+
+// ❌ BAD: N+1 queries
+async findTasksBad(): Promise<TaskEntity[]> {
+  const tasks = await this.repository.find();
+  // This causes N+1 queries
+  for (const task of tasks) {
+    task.user = await this.userRepository.findOne({ where: { id: task.userId } });
+  }
+  return tasks;
+}
+```
+
+---
+
+## Error Handling
+
+### Standard Error Responses
+
+```typescript
+// ✅ Use NestJS built-in exceptions
+throw new NotFoundException('Resource not found');
+throw new BadRequestException('Invalid input');
+throw new UnauthorizedException('Authentication required');
+throw new ForbiddenException('Access denied');
+throw new ConflictException('Resource already exists');
+
+// ✅ Custom exceptions for domain errors
+export class TaskNotFoundException extends NotFoundException {
+  constructor(id: string) {
+    super(`Task with id ${id} not found`);
+  }
+}
+```
+
+### Global Exception Filter
+
+```typescript
+// main.ts
+app.useGlobalFilters(new HttpExceptionFilter());
+```
+
+---
+
+## Code Organization
+
+### Folder Structure (Scalable)
+
+```
+src/
+├── common/           # Shared utilities, decorators, guards
+│   ├── decorators/
+│   ├── guards/
+│   ├── interceptors/
+│   └── filters/
+├── config/           # Configuration files
+│   └── database.config.ts
+├── modules/          # Feature modules
+│   ├── tasks/
+│   │   ├── dto/
+│   │   ├── entities/
+│   │   ├── repositories/
+│   │   ├── services/
+│   │   ├── controllers/
+│   │   └── tasks.module.ts
+│   └── users/
+└── main.ts
+```
+
+### Naming Conventions
+
+- **Entities**: `TaskEntity`, `UserEntity` (suffix with Entity)
+- **DTOs**: `CreateTaskDto`, `UpdateTaskDto` (suffix with Dto)
+- **Repositories**: `TasksRepository`, `UsersRepository`
+- **Services**: `TasksService`, `UsersService` (singular domain, plural service)
+- **Controllers**: `TasksController`, `UsersController`
+
+---
+
+## Performance & Scalability
+
+### Caching Strategy
+
+```typescript
+// ✅ Use caching for frequently accessed data
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly tasksRepository: TasksRepository,
+    @Inject(CACHE_MANAGER) private cacheManager: Cache,
+  ) {}
+
+  async getTaskById(id: string): Promise<TaskEntity> {
+    const cacheKey = `task:${id}`;
+    const cached = await this.cacheManager.get<TaskEntity>(cacheKey);
+    
+    if (cached) {
+      return cached;
+    }
+
+    const task = await this.tasksRepository.findById(id);
+    await this.cacheManager.set(cacheKey, task, 3600); // TTL: 1 hour
+    return task;
+  }
+}
+```
+
+### Pagination
+
+```typescript
+// ✅ Always implement pagination for list endpoints
+async findAll(page: number = 1, limit: number = 10): Promise<{
+  data: TaskEntity[];
+  total: number;
+  page: number;
+  limit: number;
+}> {
+  const [data, total] = await this.repository.findAndCount({
+    skip: (page - 1) * limit,
+    take: limit,
+    order: { createdAt: 'DESC' },
+  });
+
+  return { data, total, page, limit };
+}
+```
+
+### Database Indexing
+
+```typescript
+// ✅ Add indexes for frequently queried fields
+@Entity()
+@Index(['status', 'createdAt']) // Composite index
+export class TaskEntity {
+  @Index() // Single column index
+  @Column()
+  userId: string;
+}
+```
+
+---
+
+## Security
+
+### Input Validation
+
+```typescript
+// ✅ Always validate DTOs
+export class CreateTaskDto {
+  @IsString()
+  @IsNotEmpty()
+  @Length(1, 255)
+  title: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(1000)
+  description?: string;
+}
+```
+
+### Authentication & Authorization
+
+```typescript
+// ✅ Use guards for authentication
+@UseGuards(JwtAuthGuard)
+@Controller('tasks')
+export class TasksController {
+  // ✅ Get user from request
+  @Post()
+  createTask(
+    @Body() createTaskDto: CreateTaskDto,
+    @Request() req, // Contains user from JWT
+  ) {
+    return this.tasksService.createTask(createTaskDto, req.user.id);
+  }
+}
+```
+
+---
+
+## Testing
+
+### Repository Testing
+
+```typescript
+describe('TasksRepository', () => {
+  let repository: TasksRepository;
+  let typeOrmRepository: Repository<TaskEntity>;
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        TasksRepository,
+        {
+          provide: getRepositoryToken(TaskEntity),
+          useValue: mockRepository,
+        },
+      ],
+    }).compile();
+
+    repository = module.get<TasksRepository>(TasksRepository);
+  });
+});
+```
+
+### Service Testing
+
+```typescript
+describe('TasksService', () => {
+  let service: TasksService;
+  let repository: TasksRepository;
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        TasksService,
+        {
+          provide: TasksRepository,
+          useValue: {
+            findAll: jest.fn(),
+            findById: jest.fn(),
+            create: jest.fn(),
+          },
+        },
+      ],
+    }).compile();
+
+    service = module.get<TasksService>(TasksService);
+    repository = module.get<TasksRepository>(TasksRepository);
+  });
+});
+```
+
+---
+
+## NestJS Specific Patterns
+
+### Module Organization
+
+```typescript
+// ✅ Feature module exports service for reuse
+@Module({
+  imports: [TypeOrmModule.forFeature([TaskEntity])],
+  controllers: [TasksController],
+  providers: [TasksService, TasksRepository],
+  exports: [TasksService], // ✅ Export for reuse in other modules
+})
+export class TasksModule {}
+```
+
+### Dependency Injection
+
+```typescript
+// ✅ Always use constructor injection
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly tasksRepository: TasksRepository,
+    private readonly logger: Logger,
+  ) {}
+}
+
+// ❌ BAD: Property injection (only use when necessary)
+@Injectable()
+export class TasksService {
+  @Inject(TasksRepository)
+  private tasksRepository: TasksRepository;
+}
+```
+
+### Async Operations
+
+```typescript
+// ✅ Always use async/await for database operations
+async getTaskById(id: string): Promise<TaskEntity> {
+  const task = await this.tasksRepository.findById(id);
+  // ...
+}
+
+// ❌ BAD: Mixing promises
+getTaskById(id: string): Promise<TaskEntity> {
+  return this.tasksRepository.findById(id).then(task => {
+    // ...
+  });
+}
+```
+
+---
+
+## Summary: Decision Tree
+
+### Use Repository Class When:
+- ✅ Complex queries (joins, aggregations)
+- ✅ Reusable database logic
+- ✅ Need to abstract database layer
+- ✅ Large codebase
+- ✅ Following DDD principles
+
+### Use Direct Injection When:
+- ✅ Simple CRUD only
+- ✅ Small projects
+- ✅ Prototyping
+
+### Always:
+- ✅ Separate concerns (Controller → Service → Repository)
+- ✅ Use DTOs for validation
+- ✅ Handle errors properly
+- ✅ Use async/await
+- ✅ Implement pagination for lists
+- ✅ Add indexes for frequently queried fields
+- ✅ Use environment variables for config
+- ✅ Write tests
+
+---
+
+## Quick Reference
+
+**Repository Pattern:**
+```typescript
+@Injectable()
+export class EntityRepository {
+  constructor(@InjectRepository(Entity) private repo: Repository<Entity>) {}
+  // Custom methods here
+}
+```
+
+**Service Pattern:**
+```typescript
+@Injectable()
+export class EntityService {
+  constructor(private readonly repository: EntityRepository) {}
+  // Business logic here
+}
+```
+
+**Module Pattern:**
+```typescript
+@Module({
+  imports: [TypeOrmModule.forFeature([Entity])],
+  providers: [EntityService, EntityRepository],
+  exports: [EntityService],
+})
+```
+
+---
+
+## Database Transactions
+
+### Transaction Management
+
+```typescript
+// ✅ Use transactions for multi-step operations
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly tasksRepository: TasksRepository,
+    @InjectDataSource() private dataSource: DataSource,
+  ) {}
+
+  async transferTask(fromUserId: string, toUserId: string, taskId: string): Promise<void> {
+    // Use query runner for explicit transaction control
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const task = await queryRunner.manager.findOne(TaskEntity, { where: { id: taskId } });
+      if (!task) throw new NotFoundException('Task not found');
+
+      // Multiple operations in transaction
+      task.userId = toUserId;
+      await queryRunner.manager.save(TaskEntity, task);
+      await queryRunner.manager.update(UserEntity, fromUserId, { taskCount: () => 'taskCount - 1' });
+      await queryRunner.manager.update(UserEntity, toUserId, { taskCount: () => 'taskCount + 1' });
+
+      await queryRunner.commitTransaction();
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  // ✅ Alternative: Use @Transactional decorator (if using typeorm-transactional)
+  @Transactional()
+  async createTaskWithUser(createTaskDto: CreateTaskDto, userId: string): Promise<TaskEntity> {
+    const user = await this.usersRepository.findById(userId);
+    const task = await this.tasksRepository.create({ ...createTaskDto, userId });
+    await this.usersRepository.incrementTaskCount(userId);
+    return task;
+  }
+}
+```
+
+### Transaction Best Practices
+
+- ✅ Always use transactions for operations affecting multiple tables
+- ✅ Keep transactions short (avoid long-running operations)
+- ✅ Handle rollback on errors
+- ✅ Use query runner for complex scenarios
+- ❌ Don't nest transactions unnecessarily
+
+---
+
+## Logging & Observability
+
+### Structured Logging
+
+```typescript
+// ✅ Use NestJS Logger with context
+@Injectable()
+export class TasksService {
+  private readonly logger = new Logger(TasksService.name);
+
+  constructor(
+    private readonly tasksRepository: TasksRepository,
+  ) {}
+
+  async getTaskById(id: string): Promise<TaskEntity> {
+    this.logger.log(`Fetching task with id: ${id}`);
+    
+    try {
+      const task = await this.tasksRepository.findById(id);
+      if (!task) {
+        this.logger.warn(`Task not found: ${id}`);
+        throw new NotFoundException(`Task with id ${id} not found`);
+      }
+      this.logger.debug(`Task found: ${JSON.stringify({ id, status: task.status })}`);
+      return task;
+    } catch (error) {
+      this.logger.error(`Error fetching task ${id}: ${error.message}`, error.stack);
+      throw error;
+    }
+  }
+}
+```
+
+### Request Logging Interceptor
+
+```typescript
+// ✅ Log all requests and responses
+@Injectable()
+export class LoggingInterceptor implements NestInterceptor {
+  private readonly logger = new Logger('HTTP');
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    const request = context.switchToHttp().getRequest();
+    const { method, url, body } = request;
+    const now = Date.now();
+
+    return next.handle().pipe(
+      tap(() => {
+        const response = context.switchToHttp().getResponse();
+        const { statusCode } = response;
+        const delay = Date.now() - now;
+        
+        this.logger.log(
+          `${method} ${url} ${statusCode} - ${delay}ms`,
+        );
+      }),
+      catchError((error) => {
+        const delay = Date.now() - now;
+        this.logger.error(
+          `${method} ${url} ${error.status || 500} - ${delay}ms - ${error.message}`,
+        );
+        throw error;
+      }),
+    );
+  }
+}
+
+// main.ts
+app.useGlobalInterceptors(new LoggingInterceptor());
+```
+
+### Correlation IDs
+
+```typescript
+// ✅ Add correlation ID for request tracing
+@Injectable()
+export class CorrelationIdInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    const request = context.switchToHttp().getRequest();
+    const correlationId = request.headers['x-correlation-id'] || uuidv4();
+    request.correlationId = correlationId;
+    
+    return next.handle().pipe(
+      tap(() => {
+        const response = context.switchToHttp().getResponse();
+        response.setHeader('X-Correlation-ID', correlationId);
+      }),
+    );
+  }
+}
+```
+
+---
+
+## API Versioning
+
+### URL Versioning (Recommended)
+
+```typescript
+// ✅ Version in URL path
+@Controller({ path: 'tasks', version: '1' })
+export class TasksV1Controller {
+  // v1 endpoints
+}
+
+@Controller({ path: 'tasks', version: '2' })
+export class TasksV2Controller {
+  // v2 endpoints with breaking changes
+}
+
+// main.ts
+app.enableVersioning({
+  type: VersioningType.URI,
+  defaultVersion: '1',
+});
+```
+
+### Header Versioning
+
+```typescript
+// ✅ Version in headers
+app.enableVersioning({
+  type: VersioningType.HEADER,
+  header: 'X-API-Version',
+});
+```
+
+### Version Best Practices
+
+- ✅ Always version APIs from the start
+- ✅ Document breaking changes
+- ✅ Maintain backward compatibility when possible
+- ✅ Deprecate old versions with clear timelines
+
+---
+
+## Response DTOs
+
+### Response Transformation
+
+```typescript
+// ✅ Create response DTOs to control API output
+export class TaskResponseDto {
+  id: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  createdAt: Date;
+  updatedAt: Date;
+
+  // Exclude sensitive fields
+  // Transform data as needed
+}
+
+// ✅ Use class-transformer to map entities to DTOs
+@Injectable()
+export class TasksService {
+  async getTaskById(id: string): Promise<TaskResponseDto> {
+    const task = await this.tasksRepository.findById(id);
+    if (!task) {
+      throw new NotFoundException(`Task with id ${id} not found`);
+    }
+    
+    return plainToInstance(TaskResponseDto, task, {
+      excludeExtraneousValues: true,
+    });
+  }
+}
+
+// ✅ Use @Exclude() and @Expose() decorators
+export class TaskResponseDto {
+  @Expose()
+  id: string;
+
+  @Expose()
+  title: string;
+
+  @Exclude()
+  internalNotes: string; // Hidden from API
+}
+```
+
+### Paginated Response DTO
+
+```typescript
+// ✅ Standard pagination response
+export class PaginatedResponseDto<T> {
+  data: T[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+
+  constructor(data: T[], total: number, page: number, limit: number) {
+    this.data = data;
+    this.total = total;
+    this.page = page;
+    this.limit = limit;
+    this.totalPages = Math.ceil(total / limit);
+  }
+}
+```
+
+---
+
+## Database Migrations
+
+### Migration Best Practices
+
+```typescript
+// ✅ Always use migrations in production
+// Generate migration: npm run typeorm migration:generate -- -n MigrationName
+// Run migration: npm run typeorm migration:run
+
+// Example migration file
+export class CreateTasksTable1234567890 implements MigrationInterface {
+  public async up(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.createTable(
+      new Table({
+        name: 'tasks',
+        columns: [
+          {
+            name: 'id',
+            type: 'uuid',
+            isPrimary: true,
+            generationStrategy: 'uuid',
+            default: 'uuid_generate_v4()',
+          },
+          {
+            name: 'title',
+            type: 'varchar',
+            length: '255',
+          },
+          {
+            name: 'description',
+            type: 'text',
+            isNullable: true,
+          },
+          {
+            name: 'status',
+            type: 'enum',
+            enum: ['OPEN', 'IN_PROGRESS', 'DONE'],
+            default: "'OPEN'",
+          },
+          {
+            name: 'createdAt',
+            type: 'timestamp',
+            default: 'CURRENT_TIMESTAMP',
+          },
+          {
+            name: 'updatedAt',
+            type: 'timestamp',
+            default: 'CURRENT_TIMESTAMP',
+            onUpdate: 'CURRENT_TIMESTAMP',
+          },
+        ],
+        indices: [
+          {
+            name: 'IDX_TASK_STATUS',
+            columnNames: ['status'],
+          },
+        ],
+      }),
+      true,
+    );
+  }
+
+  public async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.dropTable('tasks');
+  }
+}
+```
+
+### Migration Guidelines
+
+- ✅ Never modify existing migrations (create new ones)
+- ✅ Test migrations on staging first
+- ✅ Always provide `down()` method for rollback
+- ✅ Use descriptive migration names
+- ✅ Review migrations in code review
+
+---
+
+## Soft Deletes
+
+### Implementing Soft Deletes
+
+```typescript
+// ✅ Add deletedAt column to entities
+@Entity('tasks')
+export class TaskEntity {
+  // ... other columns
+
+  @DeleteDateColumn()
+  deletedAt?: Date;
+}
+
+// ✅ Repository methods for soft delete
+@Injectable()
+export class TasksRepository {
+  async softDelete(id: string): Promise<boolean> {
+    const result = await this.repository.softDelete(id);
+    return result.affected > 0;
+  }
+
+  async restore(id: string): Promise<boolean> {
+    const result = await this.repository.restore(id);
+    return result.affected > 0;
+  }
+
+  // ✅ Exclude soft-deleted records by default
+  async findAll(): Promise<TaskEntity[]> {
+    return this.repository.find({
+      withDeleted: false, // Exclude soft-deleted
+    });
+  }
+
+  // ✅ Include soft-deleted when needed
+  async findAllWithDeleted(): Promise<TaskEntity[]> {
+    return this.repository.find({
+      withDeleted: true,
+    });
+  }
+}
+```
+
+---
+
+## Health Checks
+
+### Health Check Endpoint
+
+```typescript
+// ✅ Implement health checks
+@Injectable()
+export class HealthService {
+  constructor(
+    @InjectDataSource() private dataSource: DataSource,
+  ) {}
+
+  async checkDatabase(): Promise<{ status: string; responseTime: number }> {
+    const start = Date.now();
+    try {
+      await this.dataSource.query('SELECT 1');
+      return {
+        status: 'up',
+        responseTime: Date.now() - start,
+      };
+    } catch (error) {
+      return {
+        status: 'down',
+        responseTime: Date.now() - start,
+      };
+    }
+  }
+}
+
+@Controller('health')
+export class HealthController {
+  constructor(private readonly healthService: HealthService) {}
+
+  @Get()
+  async check() {
+    const db = await this.healthService.checkDatabase();
+    return {
+      status: db.status === 'up' ? 'healthy' : 'unhealthy',
+      database: db,
+      timestamp: new Date().toISOString(),
+    };
+  }
+}
+```
+
+### Using @nestjs/terminus
+
+```typescript
+// ✅ Use NestJS Terminus for comprehensive health checks
+@Controller('health')
+export class HealthController {
+  @Get()
+  @HealthCheck()
+  check(@HealthCheckService() health: HealthCheckService) {
+    return health.check([
+      () => this.http.pingCheck('api', 'https://api.example.com'),
+      () => this.db.pingCheck('database'),
+    ]);
+  }
+}
+```
+
+---
+
+## Rate Limiting
+
+### Implementing Rate Limiting
+
+```typescript
+// ✅ Use @nestjs/throttler
+// app.module.ts
+import { ThrottlerModule } from '@nestjs/throttler';
+
+@Module({
+  imports: [
+    ThrottlerModule.forRoot({
+      ttl: 60,
+      limit: 10, // 10 requests per 60 seconds
+    }),
+  ],
+})
+export class AppModule {}
+
+// ✅ Apply to controllers or routes
+@Controller('tasks')
+@UseGuards(ThrottlerGuard)
+export class TasksController {
+  @Throttle({ default: { limit: 5, ttl: 60000 } }) // Custom limit
+  @Post()
+  createTask(@Body() createTaskDto: CreateTaskDto) {
+    return this.tasksService.createTask(createTaskDto);
+  }
+}
+```
+
+---
+
+## Event-Driven Patterns
+
+### Event Emitters
+
+```typescript
+// ✅ Use event emitters for decoupled communication
+@Injectable()
+export class TasksService {
+  constructor(
+    private readonly tasksRepository: TasksRepository,
+    private readonly eventEmitter: EventEmitter2,
+  ) {}
+
+  async createTask(createTaskDto: CreateTaskDto): Promise<TaskEntity> {
+    const task = await this.tasksRepository.create(createTaskDto);
+    
+    // Emit event after creation
+    this.eventEmitter.emit('task.created', {
+      taskId: task.id,
+      userId: task.userId,
+      timestamp: new Date(),
+    });
+
+    return task;
+  }
+}
+
+// ✅ Listen to events
+@Injectable()
+export class TaskCreatedListener {
+  @OnEvent('task.created')
+  handleTaskCreated(payload: { taskId: string; userId: string }) {
+    // Send notification, update analytics, etc.
+    console.log(`Task ${payload.taskId} created by user ${payload.userId}`);
+  }
+}
+```
+
+---
+
+## Interceptors & Middleware
+
+### Response Transformation Interceptor
+
+```typescript
+// ✅ Transform responses consistently
+@Injectable()
+export class TransformInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    return next.handle().pipe(
+      map((data) => ({
+        success: true,
+        data,
+        timestamp: new Date().toISOString(),
+      })),
+    );
+  }
+}
+```
+
+### Error Transformation Interceptor
+
+```typescript
+// ✅ Standardize error responses
+@Injectable()
+export class ErrorInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    return next.handle().pipe(
+      catchError((error) => {
+        const response = context.switchToHttp().getResponse();
+        
+        if (error instanceof HttpException) {
+          const status = error.getStatus();
+          const message = error.message;
+          
+          return throwError(() => ({
+            success: false,
+            statusCode: status,
+            message,
+            timestamp: new Date().toISOString(),
+          }));
+        }
+
+        // Unexpected errors
+        return throwError(() => ({
+          success: false,
+          statusCode: 500,
+          message: 'Internal server error',
+          timestamp: new Date().toISOString(),
+        }));
+      }),
+    );
+  }
+}
+```
+
+### Timeout Interceptor
+
+```typescript
+// ✅ Add request timeouts
+@Injectable()
+export class TimeoutInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    return next.handle().pipe(
+      timeout(5000), // 5 second timeout
+      catchError((err) => {
+        if (err instanceof TimeoutError) {
+          throw new RequestTimeoutException('Request timeout');
+        }
+        throw err;
+      }),
+    );
+  }
+}
+```
+
+---
+
+## Additional Best Practices
+
+### Environment Configuration
+
+```typescript
+// ✅ Use ConfigModule for environment variables
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: ['.env.local', '.env'],
+      validationSchema: Joi.object({
+        NODE_ENV: Joi.string().valid('development', 'production', 'test').required(),
+        DB_HOST: Joi.string().required(),
+        DB_PORT: Joi.number().default(5432),
+        DB_USERNAME: Joi.string().required(),
+        DB_PASSWORD: Joi.string().required(),
+        DB_NAME: Joi.string().required(),
+      }),
+    }),
+  ],
+})
+export class AppModule {}
+```
+
+### API Documentation (Swagger)
+
+```typescript
+// ✅ Generate API documentation
+// main.ts
+import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+
+const config = new DocumentBuilder()
+  .setTitle('Task Management API')
+  .setDescription('API for managing tasks')
+  .setVersion('1.0')
+  .addBearerAuth()
+  .build();
+
+const document = SwaggerModule.createDocument(app, config);
+SwaggerModule.setup('api/docs', app, document);
+
+// ✅ Use decorators in controllers
+@ApiTags('tasks')
+@Controller('tasks')
+export class TasksController {
+  @ApiOperation({ summary: 'Create a new task' })
+  @ApiResponse({ status: 201, description: 'Task created successfully' })
+  @ApiResponse({ status: 400, description: 'Bad request' })
+  @Post()
+  createTask(@Body() createTaskDto: CreateTaskDto) {
+    return this.tasksService.createTask(createTaskDto);
+  }
+}
+```
+
+### Validation Pipes
+
+```typescript
+// ✅ Global validation pipe
+// main.ts
+app.useGlobalPipes(
+  new ValidationPipe({
+    whitelist: true, // Strip properties not in DTO
+    forbidNonWhitelisted: true, // Throw error for non-whitelisted
+    transform: true, // Auto-transform payloads to DTO instances
+    transformOptions: {
+      enableImplicitConversion: true,
+    },
+  }),
+);
+```
+
+---
+
+## Summary: Enterprise Checklist
+
+### Must Have:
+- ✅ Layered architecture (Controller → Service → Repository)
+- ✅ Database transactions for multi-step operations
+- ✅ Structured logging with correlation IDs
+- ✅ API versioning strategy
+- ✅ Response DTOs for consistent API output
+- ✅ Database migrations (never use synchronize in production)
+- ✅ Health check endpoints
+- ✅ Input validation with DTOs
+- ✅ Error handling with proper HTTP exceptions
+- ✅ Environment configuration management
+
+### Should Have:
+- ✅ Rate limiting
+- ✅ Soft deletes for important data
+- ✅ Event emitters for decoupled communication
+- ✅ Interceptors for cross-cutting concerns
+- ✅ API documentation (Swagger)
+- ✅ Caching strategy
+- ✅ Pagination for list endpoints
+
+### Nice to Have:
+- ✅ Monitoring and observability (Prometheus, Grafana)
+- ✅ Distributed tracing
+- ✅ Circuit breakers
+- ✅ Message queues (RabbitMQ, Kafka)
+
+---
+
+*Last Updated: 2025*
+*For NestJS + TypeORM projects*
+*Enterprise-Ready Best Practices*
+
