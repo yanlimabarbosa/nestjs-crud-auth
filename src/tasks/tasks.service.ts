@@ -33,12 +33,10 @@ export class TasksService {
     }
 
     public getTaskById(id: string): Task {
-        const task = this.tasks.find((task) => task.id === id)
+        const found = this.tasks.find((task) => task.id === id)
 
-        if (!task) {
-            throw new NotFoundException('Task not found')
-        }
-        return task
+        if (!found) { throw new NotFoundException(`Task with id ${id} not found`) }
+        return found
     }
 
     public createTask(createTaskDto: CreateTaskDto): Task {
