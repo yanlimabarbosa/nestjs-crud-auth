@@ -1,45 +1,57 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common'
-import { TasksService } from './tasks.service'
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common'
 import { CreateTaskDto } from './dto/create-task.dto'
 import { GetTasksFilterDto } from './dto/get-tasks-filter.dto'
 import { UpdateTaskStatusDto } from './dto/update-task-status.dto'
 import { Task } from './task-entity'
+import { TasksService } from './tasks.service'
 
 @Controller('tasks')
 export class TasksController {
-    constructor(private readonly tasksService: TasksService) { }
+  constructor(private readonly tasksService: TasksService) {}
 
-    @Get()
-    @HttpCode(HttpStatus.OK)
-    public getTasks(@Query() filterDto: GetTasksFilterDto): Promise<Task[]> {
-        return this.tasksService.getTasks(filterDto)
-    }
+  @Get()
+  @HttpCode(HttpStatus.OK)
+  public getTasks(@Query() filterDto: GetTasksFilterDto): Promise<Task[]> {
+    return this.tasksService.getTasks(filterDto)
+  }
 
-    @Get('/:id')
-    @HttpCode(HttpStatus.OK)
-    public getTaskById(@Param('id', ParseUUIDPipe) id: string): Promise<Task> {
-        return this.tasksService.getTaskById(id)
-    }
+  @Get('/:id')
+  @HttpCode(HttpStatus.OK)
+  public getTaskById(@Param('id', ParseUUIDPipe) id: string): Promise<Task> {
+    return this.tasksService.getTaskById(id)
+  }
 
-    @Post()
-    @HttpCode(HttpStatus.CREATED)
-    public createTask(@Body() createTaskDto: CreateTaskDto): Promise<Task> {
-        return this.tasksService.createTask(createTaskDto)
-    }
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  public createTask(@Body() createTaskDto: CreateTaskDto): Promise<Task> {
+    return this.tasksService.createTask(createTaskDto)
+  }
 
-    @Delete('/:id')
-    @HttpCode(HttpStatus.NO_CONTENT)
-    public deleteTask(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-        return this.tasksService.deleteTask(id)
-    }
+  @Delete('/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  public deleteTask(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.tasksService.deleteTask(id)
+  }
 
-    @Patch('/:id/status')
-    @HttpCode(HttpStatus.OK)
-    public updateTaskStatus(
-        @Param('id', ParseUUIDPipe) id: string,
-        @Body() updateTaskStatusDto: UpdateTaskStatusDto
-    ): Promise<Task> {
-        const { status } = updateTaskStatusDto
-        return this.tasksService.updateStatusById(id, status)
-    }
+  @Patch('/:id/status')
+  @HttpCode(HttpStatus.OK)
+  public updateTaskStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() updateTaskStatusDto: UpdateTaskStatusDto
+  ): Promise<Task> {
+    const { status } = updateTaskStatusDto
+    return this.tasksService.updateStatusById(id, status)
+  }
 }

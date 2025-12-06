@@ -1,11 +1,11 @@
-import { Module } from '@nestjs/common';
-import { AuthService } from './auth.service';
-import { AuthController } from './auth.controller';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { User } from './user.entity';
-import { UsersRepository } from './users-repository';
-import { PassportModule } from '@nestjs/passport';
-import { JwtModule } from '@nestjs/jwt';
+import { Module } from '@nestjs/common'
+import { JwtModule } from '@nestjs/jwt'
+import { PassportModule } from '@nestjs/passport'
+import { TypeOrmModule } from '@nestjs/typeorm'
+import { AuthController } from './auth.controller'
+import { AuthService } from './auth.service'
+import { User } from './user.entity'
+import { UsersRepository } from './users-repository'
 
 @Module({
   imports: [
@@ -13,12 +13,12 @@ import { JwtModule } from '@nestjs/jwt';
     JwtModule.register({
       secret: 'secretKey',
       signOptions: {
-        expiresIn: 3600
+        expiresIn: 3600,
       },
     }),
-    TypeOrmModule.forFeature([User])
+    TypeOrmModule.forFeature([User]),
   ],
   providers: [AuthService, UsersRepository],
-  controllers: [AuthController]
+  controllers: [AuthController],
 })
-export class AuthModule { }
+export class AuthModule {}

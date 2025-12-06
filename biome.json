@@ -66,7 +66,7 @@
       "correctness": {
         "recommended": true,
         "noUnusedVariables": "error",
-        "useHookAtTopLevel": "error",
+        "useHookAtTopLevel": "off",
         "useExhaustiveDependencies": "warn",
         "noUnusedImports": "error",
         "noUnusedFunctionParameters": "warn",
@@ -113,7 +113,7 @@
                 "selector": {
                   "kind": "typeLike"
                 },
-                "formats": ["PascalCase"]
+                "formats": ["PascalCase", "CONSTANT_CASE"]
               },
               {
                 "selector": {
@@ -126,6 +126,12 @@
                   "kind": "typeProperty"
                 },
                 "formats": ["camelCase", "snake_case"]
+              },
+              {
+                "selector": {
+                  "kind": "enumMember"
+                },
+                "formats": ["PascalCase", "CONSTANT_CASE"]
               }
             ]
           }
@@ -151,7 +157,7 @@
         "noDuplicateClassMembers": "error",
         "noDuplicateObjectKeys": "error",
         "noDuplicateParameters": "error",
-        "noEmptyBlockStatements": "warn",
+        "noEmptyBlockStatements": "off",
         "noFallthroughSwitchClause": "error",
         "noFunctionAssign": "error",
         "noImportAssign": "error",
@@ -184,7 +190,7 @@
     },
     "globals": ["React"],
     "parser": {
-      "unsafeParameterDecoratorsEnabled": false
+      "unsafeParameterDecoratorsEnabled": true
     }
   },
   "json": {
@@ -208,6 +214,24 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["**/*.ts", "**/*.tsx"],
+      "javascript": {
+        "parser": {
+          "unsafeParameterDecoratorsEnabled": true
+        }
+      },
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUnusedFunctionParameters": "off"
+          },
+          "style": {
+            "useImportType": "off"
+          }
+        }
+      }
+    },
     {
       "includes": [
         "*.config.js",
@@ -267,12 +291,7 @@
       }
     },
     {
-      "includes": [
-        "**/*.test.ts",
-        "**/*.test.tsx",
-        "**/*.spec.ts",
-        "**/*.spec.tsx"
-      ],
+      "includes": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
       "linter": {
         "rules": {
           "suspicious": {
