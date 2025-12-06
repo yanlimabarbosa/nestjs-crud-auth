@@ -38,8 +38,8 @@ export class TasksService {
     )
   }
 
-  public async deleteTask(id: string): Promise<void> {
-    const deleted = await this.tasksRepository.deleteById(id)
+  public async deleteTask(id: string, user: User): Promise<void> {
+    const deleted = await this.tasksRepository.deleteById(id, user)
     if (!deleted) {
       throw new NotFoundException(`Task with id ${id} not found`)
     }

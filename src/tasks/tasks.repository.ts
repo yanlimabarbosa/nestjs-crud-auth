@@ -47,8 +47,8 @@ export class TasksRepository {
     return this.taskRepository.save(task)
   }
 
-  public async deleteById(id: string): Promise<boolean> {
-    const result = await this.taskRepository.delete(id)
+  public async deleteById(id: string, user: User): Promise<boolean> {
+    const result = await this.taskRepository.delete({ user, id })
     return (result.affected ?? 0) > 0
   }
 

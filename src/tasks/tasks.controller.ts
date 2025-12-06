@@ -55,8 +55,11 @@ export class TasksController {
 
   @Delete('/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  public deleteTask(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.tasksService.deleteTask(id)
+  public deleteTask(
+    @Param('id', ParseUUIDPipe) id: string,
+    @GetUser() user: User
+  ): Promise<void> {
+    return this.tasksService.deleteTask(id, user)
   }
 
   @Patch('/:id/status')
