@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
-
+import { User } from 'src/auth/user.entity'
 import { CreateTaskDto } from './dto/create-task.dto'
 import { GetTasksFilterDto } from './dto/get-tasks-filter.dto'
 import { Task } from './task-entity'
@@ -23,11 +23,17 @@ export class TasksService {
     return task
   }
 
-  public async createTask(createTaskDto: CreateTaskDto): Promise<Task> {
-    return this.tasksRepository.create({
-      status: TaskStatus.OPEN,
-      ...createTaskDto,
-    })
+  public async createTask(
+    createTaskDto: CreateTaskDto,
+    user: User
+  ): Promise<Task> {
+    return this.tasksRepository.create(
+      {
+        status: TaskStatus.OPEN,
+        ...createTaskDto,
+      },
+      user
+    )
   }
 
   public async deleteTask(id: string): Promise<void> {

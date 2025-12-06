@@ -1,7 +1,10 @@
+import { Exclude } from 'class-transformer'
+import { User } from 'src/auth/user.entity'
 import {
   Column,
   CreateDateColumn,
   Entity,
+  ManyToOne,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm'
@@ -26,4 +29,12 @@ export class Task {
 
   @UpdateDateColumn()
   updatedAt: Date
+
+  @ManyToOne(
+    () => User,
+    (user) => user.tasks,
+    { eager: false }
+  )
+  @Exclude({ toPlainOnly: true })
+  user: User
 }

@@ -1,4 +1,6 @@
-import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm'
+import { Exclude } from 'class-transformer'
+import { Task } from 'src/tasks/task-entity'
+import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm'
 
 @Entity('users')
 export class User {
@@ -9,5 +11,13 @@ export class User {
   username: string
 
   @Column({ type: 'varchar', length: 60 })
+  @Exclude()
   password: string
+
+  @OneToMany(
+    (_type) => Task,
+    (task) => task.user,
+    { eager: true }
+  )
+  tasks: Task[]
 }

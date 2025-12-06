@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
+import { User } from 'src/auth/user.entity'
 import { Repository } from 'typeorm'
-
 import { Task } from './task-entity'
 import { TaskStatus } from './task-status.enum'
 
@@ -33,8 +33,11 @@ export class TasksRepository {
     return this.taskRepository.findOne({ where: { id } })
   }
 
-  public async create(data: Partial<Task>): Promise<Task> {
-    const task = this.taskRepository.create(data)
+  public async create(data: Partial<Task>, user: User): Promise<Task> {
+    const task = this.taskRepository.create({
+      ...data,
+      user,
+    })
     return this.taskRepository.save(task)
   }
 
