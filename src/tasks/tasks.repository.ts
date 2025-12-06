@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { User } from 'src/auth/user.entity'
 import { Repository } from 'typeorm'
+import { GetTasksFilterDto } from './dto/get-tasks-filter.dto'
 import { Task } from './task-entity'
-import { TaskStatus } from './task-status.enum'
 
 @Injectable()
 export class TasksRepository {
@@ -12,8 +12,14 @@ export class TasksRepository {
     private readonly taskRepository: Repository<Task>
   ) {}
 
-  public async getTasks(status?: TaskStatus, search?: string): Promise<Task[]> {
+  public async getTasks(
+    filterDto: GetTasksFilterDto,
+    user: User
+  ): Promise<Task[]> {
+    const { status, search } = filterDto
+
     const query = this.taskRepository.createQueryBuilder('task')
+    query.where({ user })
 
     if (status) {
       query.andWhere('task.status = :status', { status })

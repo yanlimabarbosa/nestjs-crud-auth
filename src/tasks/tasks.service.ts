@@ -10,9 +10,11 @@ import { TasksRepository } from './tasks.repository'
 export class TasksService {
   constructor(private readonly tasksRepository: TasksRepository) {}
 
-  public async getTasks(filterDto: GetTasksFilterDto): Promise<Task[]> {
-    const { status, search } = filterDto
-    return this.tasksRepository.getTasks(status, search)
+  public async getTasks(
+    filterDto: GetTasksFilterDto,
+    user: User
+  ): Promise<Task[]> {
+    return this.tasksRepository.getTasks(filterDto, user)
   }
 
   public async getTaskById(id: string): Promise<Task> {
