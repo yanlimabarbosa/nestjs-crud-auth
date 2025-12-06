@@ -42,7 +42,10 @@ export class AuthService {
     const { username, password } = signInDto
 
     const user = await this.usersRepository.findOne(username)
-    if (user && (await bcrypt.compare(password, user.password))) {
+    const passwordMatches =
+      user && (await bcrypt.compare(password, user?.password))
+
+    if (passwordMatches) {
       const payload: JwtPayload = { username }
       const accessToken = await this.jwtService.sign(payload)
       return { accessToken }
