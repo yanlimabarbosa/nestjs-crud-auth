@@ -17,8 +17,8 @@ export class TasksService {
     return this.tasksRepository.getTasks(filterDto, user)
   }
 
-  public async getTaskById(id: string): Promise<Task> {
-    const task = await this.tasksRepository.findById(id)
+  public async getTaskById(id: string, user: User): Promise<Task> {
+    const task = await this.tasksRepository.findById(id, user)
     if (!task) {
       throw new NotFoundException(`Task with id ${id} not found`)
     }
@@ -45,8 +45,12 @@ export class TasksService {
     }
   }
 
-  public async updateStatusById(id: string, status: TaskStatus): Promise<Task> {
-    const task = await this.getTaskById(id)
+  public async updateStatusById(
+    id: string,
+    status: TaskStatus,
+    user: User
+  ): Promise<Task> {
+    const task = await this.getTaskById(id, user)
 
     task.status = status
 

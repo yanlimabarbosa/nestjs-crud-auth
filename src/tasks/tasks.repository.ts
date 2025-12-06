@@ -35,8 +35,8 @@ export class TasksRepository {
     return query.getMany()
   }
 
-  public async findById(id: string): Promise<Task | null> {
-    return this.taskRepository.findOne({ where: { id } })
+  public async findById(id: string, user: User): Promise<Task | null> {
+    return this.taskRepository.findOne({ where: { id, user } })
   }
 
   public async create(data: Partial<Task>, user: User): Promise<Task> {
