@@ -31,7 +31,9 @@ export class AuthService {
       if (error.code === ERROR_CODE.UNIQUE_VIOLATION) {
         throw new ConflictException('Username already exists')
       } else {
-        throw new InternalServerErrorException('An error occurred while creating user')
+        throw new InternalServerErrorException(
+          'An error occurred while creating user'
+        )
       }
     }
   }

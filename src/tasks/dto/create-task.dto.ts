@@ -1,4 +1,10 @@
-import { IsNotEmpty, IsOptional, IsString, Length, MaxLength } from 'class-validator'
+import {
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Length,
+  MaxLength,
+} from 'class-validator'
 
 export class CreateTaskDto {
   @IsNotEmpty()

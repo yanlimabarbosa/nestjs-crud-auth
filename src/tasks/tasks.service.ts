@@ -24,7 +24,10 @@ export class TasksService {
   }
 
   public async createTask(createTaskDto: CreateTaskDto): Promise<Task> {
-    return this.tasksRepository.create({ status: TaskStatus.OPEN, ...createTaskDto })
+    return this.tasksRepository.create({
+      status: TaskStatus.OPEN,
+      ...createTaskDto,
+    })
   }
 
   public async deleteTask(id: string): Promise<void> {

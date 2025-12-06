@@ -13,7 +13,9 @@ export class AuthController {
   }
 
   @Post('signin')
-  public signIn(@Body() signInDto: SignInDto): Promise<{ accessToken: string }> {
+  public signIn(
+    @Body() signInDto: SignInDto
+  ): Promise<{ accessToken: string }> {
     return this.authService.signIn(signInDto)
   }
 }
