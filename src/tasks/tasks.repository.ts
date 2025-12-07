@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common'
+import {
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { User } from 'src/auth/user.entity'
 import { Repository } from 'typeorm'
@@ -7,6 +11,8 @@ import { Task } from './task-entity'
 
 @Injectable()
 export class TasksRepository {
+  private logger = new Logger('TasksRepository', { timestamp: true })
+
   constructor(
     @InjectRepository(Task)
     private readonly taskRepository: Repository<Task>
@@ -32,7 +38,18 @@ export class TasksRepository {
       )
     }
 
-    return query.getMany()
+    try {
+      const tasks = await query.getMany()
+      return tasks
+    } catch (error) {
+      this.logger.error(
+        `Failed to retrieve tasks for user "${user.username}". Filters: ${JSON.stringify(
+          filterDto
+        )}`,
+        error.stack
+      )
+      throw new InternalServerErrorException()
+    }
   }
 
   public async findById(id: string, user: User): Promise<Task | null> {
